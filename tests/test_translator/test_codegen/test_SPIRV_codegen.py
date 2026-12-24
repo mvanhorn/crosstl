@@ -14497,6 +14497,36 @@ class TestVulkanSPIRVCodeGen:
             in spv_code_refused
         )
 
+    def test_structured_buffer_resource_array_element_length(self, tmp_path):
+        source_code = """
+        shader Probe {
+            StructuredBuffer<float> bufs[2];
+            RWStructuredBuffer<float> outp;
+            compute {
+                layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+                void main() {
+                    outp[0] = float(bufs[1].length());
+                }
+            }
+        }
+        """
+
+        spv_code = VulkanSPIRVCodeGen().generate(
+            Parser(Lexer(source_code).tokens).parse()
+        )
+
+        bufs_var = spirv_named_variable(spv_code, "bufs", storage_class="Uniform")
+        access = re.search(
+            rf"(%\d+) = OpAccessChain %\d+ {re.escape(bufs_var)} %\d+\n",
+            spv_code,
+        )
+        assert access is not None
+        assert re.search(
+            rf"%\d+ = OpArrayLength %\d+ {re.escape(access.group(1))} 0", spv_code
+        )
+        assert "WARNING" not in spv_code
+        assert_spirv_module_validates(spv_code, tmp_path)
+
     def test_byte_address_buffers_emit_scalar_load_store_accesses(self, tmp_path):
         source_code = """
         shader ByteAddressBuffers {
